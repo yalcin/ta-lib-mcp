@@ -15,7 +15,7 @@ from mcp.types import ToolAnnotations
 
 import ta_lib_mcp
 from ta_lib_mcp.categories import list_categories
-from ta_lib_mcp.constants import ENV_LOG_LEVEL, SERVER_DESCRIPTION, SERVER_NAME
+from ta_lib_mcp.constants import DEFAULT_LIMIT, ENV_LOG_LEVEL, SERVER_DESCRIPTION, SERVER_NAME
 from ta_lib_mcp.indicators import (
     compute_indicator,
     get_indicator_info,
@@ -55,7 +55,7 @@ def talib_list_indicators(
     group: str | None = None,
     category: str | None = None,
     search: str | None = None,
-    limit: int = 200,
+    limit: int = DEFAULT_LIMIT,
 ) -> list[dict[str, Any]]:
     """List TA-Lib indicators with optional group, category, and search filters.
 

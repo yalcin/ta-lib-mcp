@@ -60,6 +60,10 @@ class FakeFunction:
         return 33
 
     def set_parameters(self, params: dict[str, int | float]) -> None:
+        # Mirror real TA-Lib, which rejects unknown names and floats for int parameters.
+        for key, value in params.items():
+            if isinstance(self._params[key], int) and not isinstance(value, int):
+                raise TypeError(f"Invalid parameter value for {key} (expected int, got float)")
         self._params.update(params)
 
     def __call__(self, inputs: dict[str, Any]) -> Any:

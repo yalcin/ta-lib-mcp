@@ -45,6 +45,7 @@ def test_compute_indicator_returns_result(fake_backend: None) -> None:
     )
     assert result["indicator"] == "SMA"
     assert result["length"] == 3
+    assert result["parameters"] == {"timeperiod": 2}
     assert "result" in result
 
 
