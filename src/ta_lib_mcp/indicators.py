@@ -23,12 +23,13 @@ def _load_talib() -> tuple[Any, Any] | None:
     """Load TA-Lib and the abstract API if available."""
     try:
         talib = importlib.import_module("talib")
-    except ModuleNotFoundError:
+    except ImportError:
+        # Also covers a TA-Lib wrapper whose native C library is missing.
         return None
 
     try:
         abstract = importlib.import_module("talib.abstract")
-    except ModuleNotFoundError:
+    except ImportError:
         try:
             abstract = talib.abstract
         except AttributeError:
@@ -39,6 +40,12 @@ def _load_talib() -> tuple[Any, Any] | None:
     return talib, abstract
 
 
+def _version_string(value: Any) -> str:
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return str(value)
+
+
 def talib_versions() -> dict[str, str | None]:
     """Return installed TA-Lib package/core versions, if available."""
     loaded = _load_talib()
@@ -46,12 +53,12 @@ def talib_versions() -> dict[str, str | None]:
         return {"python_package_version": None, "core_version": None}
     talib, _ = loaded
     try:
-        package_version: str | None = str(talib.__version__)
+        package_version: str | None = _version_string(talib.__version__)
     except AttributeError:
         package_version = None
 
     try:
-        core_version: str | None = str(talib.__ta_version__)
+        core_version: str | None = _version_string(talib.__ta_version__)
     except AttributeError:
         core_version = None
 
@@ -84,6 +91,52 @@ def _flatten_names(value: Any) -> list[str]:
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [str(item) for item in value]
     return [str(value)]
+
+
+def _create_function(abstract: Any, name: str) -> Any:
+    try:
+        return abstract.Function(name)
+    except Exception as exc:
+        raise ValidationError(f"Unknown or unsupported indicator: {name}") from exc
+
+
+def _read_info(function: Any, name: str) -> dict[str, Any]:
+    try:
+        info_value = function.info
+    except AttributeError:
+        return {}
+    except Exception as exc:  # pragma: no cover - backend-specific failures
+        raise ComputationError(f"Failed to read indicator metadata for `{name}`.") from exc
+    return dict(info_value) if isinstance(info_value, Mapping) else {}
+
+
+def _coerce_parameters(
+    name: str,
+    parameters: Mapping[str, float | int],
+    defaults: Mapping[str, Any],
+) -> dict[str, float | int]:
+    """Check parameters against the indicator's defaults and match their types.
+
+    MCP clients send JSON numbers that arrive as floats, but TA-Lib rejects
+    floats for integer parameters such as ``timeperiod``.
+    """
+    coerced: dict[str, float | int] = {}
+    for key, value in parameters.items():
+        if key not in defaults:
+            valid = ", ".join(str(param) for param in defaults) or "none"
+            raise ValidationError(
+                f"Unknown parameter `{key}` for `{name}`. Valid parameters: {valid}."
+            )
+        default = defaults[key]
+        if isinstance(default, int) and not isinstance(default, bool):
+            if isinstance(value, float) and not value.is_integer():
+                raise ValidationError(f"Parameter `{key}` for `{name}` must be an integer.")
+            coerced[key] = int(value)
+        elif isinstance(default, float):
+            coerced[key] = float(value)
+        else:
+            coerced[key] = value
+    return coerced
 
 
 _metadata_cache: dict[str, Any] | None = None
@@ -165,19 +218,8 @@ def get_indicator_info(indicator: str) -> dict[str, Any]:
     name = normalize_indicator_name(indicator)
     _, abstract = _require_talib()
 
-    try:
-        function = abstract.Function(name)
-    except Exception as exc:  # pragma: no cover - backend-specific failures
-        raise ValidationError(f"Unknown or unsupported indicator: {name}") from exc
-
-    try:
-        info_value = function.info
-    except AttributeError:
-        info_value = {}
-    except Exception as exc:  # pragma: no cover - backend-specific failures
-        raise ComputationError(f"Failed to read indicator metadata for `{name}`.") from exc
-
-    raw_info = dict(info_value) if isinstance(info_value, Mapping) else {}
+    function = _create_function(abstract, name)
+    raw_info = _read_info(function, name)
     input_names = _flatten_names(raw_info.get("input_names"))
     output_names = _flatten_names(raw_info.get("output_names"))
     raw_parameters = raw_info.get("parameters", {})
@@ -277,25 +319,19 @@ def compute_indicator(
         key: np.asarray(values, dtype=float) for key, values in normalized_inputs.items()
     }
 
+    function = _create_function(abstract, name)
+    raw_info = _read_info(function, name)
+    output_names = [str(item) for item in _flatten_names(raw_info.get("output_names"))]
+    defaults = raw_info.get("parameters")
+    if isinstance(defaults, Mapping):
+        validated_parameters = _coerce_parameters(name, validated_parameters, defaults)
+
     try:
-        function = abstract.Function(name)
         if validated_parameters:
             function.set_parameters(validated_parameters)
         raw_output = function(prepared_inputs)
-    except ValidationError:
-        raise
     except Exception as exc:
         raise ComputationError(f"Failed to compute indicator `{name}`: {exc}") from exc
-
-    try:
-        info_value = function.info
-    except AttributeError:
-        output_names = []
-    except Exception as exc:  # pragma: no cover - backend-specific failures
-        raise ComputationError(f"Failed to read output metadata for `{name}`.") from exc
-    else:
-        raw_info = dict(info_value) if isinstance(info_value, Mapping) else {}
-        output_names = [str(item) for item in _flatten_names(raw_info.get("output_names"))]
 
     if len(output_names) > 1:
         if not _is_nested_sequence(raw_output):

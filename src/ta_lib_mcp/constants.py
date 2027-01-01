@@ -13,6 +13,7 @@ SERVER_DESCRIPTION: Final[str] = (
 ENV_LOG_LEVEL: Final[str] = "TALIB_MCP_LOG_LEVEL"
 
 # Validation limits
-DEFAULT_LIMIT: Final[int] = 200
 MAX_LIMIT: Final[int] = 1000
+# TA-Lib ships 250+ functions, so the default must cover the full catalog.
+DEFAULT_LIMIT: Final[int] = MAX_LIMIT
 MAX_INPUT_LENGTH: Final[int] = 256

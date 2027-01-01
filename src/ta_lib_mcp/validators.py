@@ -150,6 +150,8 @@ def validate_parameters(
             raise ValidationError("Parameter names must be non-empty strings.")
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValidationError(f"Parameter `{key}` must be numeric.")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValidationError(f"Parameter `{key}` must be finite.")
 
         normalized_key = key.strip()
         if normalized_key in validated:

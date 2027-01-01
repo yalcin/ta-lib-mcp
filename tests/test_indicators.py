@@ -164,3 +164,59 @@ def test_compute_rsi_single_output(fake_backend: None) -> None:
     assert result["indicator"] == "RSI"
     assert result["length"] == 3
     assert result["result"]["real"] == [2.0, 3.0, 4.0]
+
+
+def test_compute_indicator_coerces_integral_float_parameters(fake_backend: None) -> None:
+    result = indicators.compute_indicator(
+        indicator="SMA",
+        inputs={"close": [1.0, 2.0, 3.0]},
+        parameters={"timeperiod": 2.0},
+    )
+    assert result["parameters"] == {"timeperiod": 2}
+    assert isinstance(result["parameters"]["timeperiod"], int)
+
+
+def test_compute_indicator_rejects_fractional_integer_parameter(fake_backend: None) -> None:
+    with pytest.raises(ValidationError, match="must be an integer"):
+        indicators.compute_indicator(
+            indicator="SMA",
+            inputs={"close": [1.0, 2.0, 3.0]},
+            parameters={"timeperiod": 2.5},
+        )
+
+
+def test_compute_indicator_rejects_unknown_parameter(fake_backend: None) -> None:
+    with pytest.raises(ValidationError, match=r"Unknown parameter `time_period`.*timeperiod"):
+        indicators.compute_indicator(
+            indicator="SMA",
+            inputs={"close": [1.0, 2.0, 3.0]},
+            parameters={"time_period": 2},
+        )
+
+
+def test_compute_indicator_rejects_unknown_indicator(fake_backend: None) -> None:
+    with pytest.raises(ValidationError, match="Unknown or unsupported indicator"):
+        indicators.compute_indicator(indicator="FOO", inputs={"close": [1.0, 2.0, 3.0]})
+
+
+def test_get_indicator_info_rejects_unknown_indicator(fake_backend: None) -> None:
+    with pytest.raises(ValidationError, match="Unknown or unsupported indicator"):
+        indicators.get_indicator_info("FOO")
+
+
+def test_load_talib_returns_none_when_native_library_fails_to_load() -> None:
+    def _raise(name: str) -> Any:
+        raise ImportError("libta-lib.so.0: cannot open shared object file")
+
+    with patch.object(indicators.importlib, "import_module", _raise):
+        assert indicators._load_talib() is None
+
+
+def test_talib_versions_decodes_bytes_core_version() -> None:
+    class BytesVersionTalib:
+        __version__ = "0.8.4"
+        __ta_version__ = b"0.8.4 (Dec  5 2026 00:27:51)"
+
+    with patch.object(indicators, "_load_talib", lambda: (BytesVersionTalib(), FakeAbstract())):
+        versions = indicators.talib_versions()
+    assert versions["core_version"] == "0.8.4 (Dec  5 2026 00:27:51)"

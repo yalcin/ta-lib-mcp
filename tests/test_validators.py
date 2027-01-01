@@ -133,3 +133,8 @@ def test_validate_limit_rejects_negative() -> None:
 def test_validate_limit_rejects_over_max() -> None:
     with pytest.raises(ValidationError, match="between 1 and"):
         validate_limit(1001)
+
+
+def test_validate_parameters_rejects_non_finite_values() -> None:
+    with pytest.raises(ValidationError, match="must be finite"):
+        validate_parameters({"nbdevup": float("nan")})
